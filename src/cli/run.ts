@@ -141,6 +141,11 @@ export async function run(options: { once: boolean }): Promise<number> {
         "to have one reviewed: your review request has to be removed and made again";
       log("watching from now — review requests made before this second will not trigger");
       log(options.once ? `${remedy}, then run this again` : remedy);
+      // The same cutoff, and the same shape of remedy: adding a label that is
+      // already there makes no event either (docs/experiments.md).
+      if (config.reviews.some((rule) => rule.selfReviewLabel !== undefined)) {
+        log("for a self review: the label has to be removed and added again");
+      }
     }
     // Once, here, where "this process just started" is known. Anything the
     // database still calls `running` belongs to a runner that is gone.

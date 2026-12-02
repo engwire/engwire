@@ -173,3 +173,185 @@ describe("discoverReviewRequests", () => {
     expect(await discoverReviewRequests(gated, { login: "me", since })).toEqual([]);
   });
 });
+
+describe("discoverReviewRequests, self-review labels", () => {
+  const since = "2026-01-01T00:00:00Z";
+
+  /**
+   * A `gh` with nobody asking for a review, and one pull request the label
+   * search finds. The two searches are told apart the way GitHub tells them
+   * apart: by the `--label` qualifier.
+   */
+  function labelled(events: unknown[], detail: Record<string, unknown> = {}) {
+    const calls: string[][] = [];
+    const gh: Gh = {
+      text: async () => "",
+      login: async () => "me",
+      json: async <T,>(args: string[]) => {
+        calls.push(args);
+        if (args[0] === "search") {
+          const byLabel = args.some((arg) => arg.startsWith("--label="));
+          return (byLabel ? [{ number: 7, repository: { nameWithOwner: "me/notes" } }] : []) as T;
+        }
+        if (args[0] === "pr") {
+          return {
+            headRefOid: SHA,
+            isDraft: false,
+            title: "Tidy the notes",
+            isCrossRepository: false,
+            closed: false,
+            reviewRequests: [],
+            author: { login: "me" },
+            labels: [{ name: "self-review" }],
+            ...detail,
+          } as T;
+        }
+        return events as T;
+      },
+    };
+    return { gh, calls };
+  }
+
+  function labeled(over: Record<string, unknown> = {}) {
+    return {
+      id: 500,
+      event: "labeled",
+      created_at: "2026-08-01T10:00:00Z",
+      actor: { login: "me" },
+      label: { name: "self-review" },
+      ...over,
+    };
+  }
+
+  const searches = (calls: string[][]) => calls.filter((args) => args[0] === "search");
+
+  test("asks GitHub nothing more when no rule names a label", async () => {
+    const { gh, calls } = labelled([labeled()]);
+
+    expect(await discoverReviewRequests(gh, { login: "me", since })).toEqual([]);
+    expect(searches(calls)).toHaveLength(1);
+  });
+
+  test("maps a label the reviewer added to their own pull request", async () => {
+    const { gh, calls } = labelled([labeled()]);
+
+    const requests = await discoverReviewRequests(gh, {
+      login: "me",
+      since,
+      selfReviewLabels: ["self-review"],
+    });
+
+    expect(requests).toEqual([
+      {
+        eventId: "500",
+        repo: "me/notes",
+        pullNumber: 7,
+        headSha: SHA,
+        title: "Tidy the notes",
+        requestedAt: "2026-08-01T10:00:00Z",
+        isDraft: false,
+        isFork: false,
+        selfReviewLabel: "self-review",
+      },
+    ]);
+    expect(calls).toContainEqual([
+      "search",
+      "prs",
+      "--author=@me",
+      "--label=self-review",
+      "--state=open",
+      "--limit=1000",
+      "--json",
+      "repository,number",
+    ]);
+  });
+
+  test("removing the label and adding it again is a second request", async () => {
+    // Measured: adding a label that is already there makes no event, so the
+    // removal is what makes the second ask visible (docs/experiments.md).
+    const { gh } = labelled([
+      labeled({ id: 500, created_at: "2026-08-01T10:00:00Z" }),
+      { id: 501, event: "unlabeled", created_at: "2026-08-01T10:05:00Z", actor: { login: "me" }, label: { name: "self-review" } },
+      labeled({ id: 502, created_at: "2026-08-01T10:05:04Z" }),
+    ]);
+
+    const requests = await discoverReviewRequests(gh, {
+      login: "me",
+      since,
+      selfReviewLabels: ["self-review"],
+    });
+    expect(requests.map((r) => r.eventId)).toEqual(["500", "502"]);
+  });
+
+  test("ignores a label somebody else added, and any other label", async () => {
+    const { gh } = labelled([
+      labeled({ id: 1, actor: { login: "a-teammate" } }),
+      labeled({ id: 2, actor: null }),
+      labeled({ id: 3, label: { name: "bug" } }),
+    ]);
+
+    expect(
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
+    ).toEqual([]);
+  });
+
+  test("compares label names the way GitHub does, without case", async () => {
+    // Measured with `engwire` (docs/experiments.md): a label search ignores
+    // capitals, and the event carries the repository's own spelling.
+    const { gh } = labelled([labeled()]);
+
+    const requests = await discoverReviewRequests(gh, {
+      login: "me",
+      since,
+      selfReviewLabels: ["Self-Review"],
+    });
+    expect(requests.map((r) => r.selfReviewLabel)).toEqual(["self-review"]);
+  });
+
+  test("searches once for a label two rules spell differently", async () => {
+    const { gh, calls } = labelled([labeled()]);
+
+    await discoverReviewRequests(gh, {
+      login: "me",
+      since,
+      selfReviewLabels: ["self-review", "Self-Review", "security-review"],
+    });
+    expect(searches(calls).map((args) => args[3])).toEqual([
+      "--state=open",
+      "--label=self-review",
+      "--label=security-review",
+    ]);
+  });
+
+  test("drops a pull request that no longer carries the label", async () => {
+    // Search is indexed and lags; the direct read is what decides.
+    const { gh } = labelled([labeled()], { labels: [{ name: "bug" }] });
+    expect(
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
+    ).toEqual([]);
+  });
+
+  test("drops a pull request somebody else opened", async () => {
+    // `--author=@me` is the search's word for it; the direct read is Engwire's.
+    const { gh } = labelled([labeled()], { author: { login: "a-teammate" } });
+    expect(
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
+    ).toEqual([]);
+  });
+
+  test("ignores a label added before this installation existed", async () => {
+    const { gh } = labelled([labeled({ created_at: "2025-06-01T00:00:00Z" })]);
+    expect(
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
+    ).toEqual([]);
+  });
+
+  test("does not read the history of a pull request the current state rejects", async () => {
+    const { gh, calls } = labelled([labeled()], { closed: true });
+
+    expect(
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
+    ).toEqual([]);
+    expect(calls.some((args) => args[0] === "api")).toBe(false);
+  });
+});

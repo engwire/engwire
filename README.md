@@ -92,6 +92,17 @@ The first matching rule wins, so put the specific one first — and getting that
 
 A review request on a draft is held, not dropped: Engwire reviews it once the pull request is marked ready, without you having to ask again. A rule can opt in to reviewing drafts with `skip_drafts = false`.
 
+GitHub will not let you request your own review, so a repository you work in alone never asks. A rule can name a label that does:
+
+```toml
+[[review]]
+repos = ["you/notes"]
+skill = "engwire-review"
+self_review_label = "self-review"
+```
+
+Add that label to a pull request you opened in one of the rule's repositories, when you open it or later, and Engwire reviews it as it would a request. Both halves have to be yours: a label somebody else added is not you asking, and a label on somebody else's pull request does nothing. The label is not removed afterwards, and a new push does not ask again; to ask again, remove the label and add it back ([measured](docs/experiments.md#does-a-label-make-a-request-of-its-own)). A rule without the key reviews nothing of your own.
+
 Pull requests from forks are always skipped, with no way to allow them. A rule names the *base* repository, and anyone can open a pull request into it; matching a rule says the change is proposed somewhere you trust, not that it came from someone you trust.
 
 Unknown keys are an error, not a default — `skip_draft = false` will not quietly leave drafts skipped.
@@ -104,7 +115,7 @@ It polls, so it sees what is still asking for your review when it looks. A reque
 
 ## How it works
 
-Engwire polls GitHub for `review_requested` issue events naming you. Each event has its own identity, so a fresh request gets you a second review even of an unchanged commit, because you meant it — though several unseen asks for the same pull request found in one poll are collapsed to the newest, and the rest recorded as superseded. For each accepted request it prepares a detached worktree from its own clone at the latest head seen on the successful poll immediately before the review starts, and runs Claude Code there. Your skill reads the code and posts the review through `gh`. The checkout is kept for a day by default so you can see what Claude saw, then removed.
+Engwire polls GitHub for `review_requested` issue events naming you — and, where a rule names a `self_review_label`, for `labeled` events you made on your own pull requests. Each event has its own identity, so a fresh request gets you a second review even of an unchanged commit, because you meant it — though several unseen asks for the same pull request found in one poll are collapsed to the newest, and the rest recorded as superseded. For each accepted request it prepares a detached worktree from its own clone at the latest head seen on the successful poll immediately before the review starts, and runs Claude Code there. Your skill reads the code and posts the review through `gh`. The checkout is kept for a day by default so you can see what Claude saw, then removed.
 
 Claude runs with `--setting-sources user`, so the review is governed by *your* configuration and *your* skill — never by a `.claude/` directory, `CLAUDE.md` or `.mcp.json` the pull request brought with it. `engwire doctor` checks that your Claude Code still validates the flag; [docs/experiments.md](docs/experiments.md) records how to verify that it still enforces the boundary.
 

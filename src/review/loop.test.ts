@@ -464,3 +464,58 @@ describe("pollAndSchedule", () => {
     store.close();
   });
 });
+
+describe("a self-review label, from GitHub to the row", () => {
+  const labelled = {
+    detail: { reviewRequests: [], author: { login: "me" }, labels: [{ name: "self-review" }] },
+    events: [
+      {
+        id: 9,
+        event: "labeled",
+        created_at: "2026-08-01T10:00:00Z",
+        actor: { login: "me" },
+        label: { name: "self-review" },
+      },
+    ],
+  };
+
+  test("queues the reviewer's own labelled pull request under its rule's skill", async () => {
+    const { runtime, store } = polling(labelled);
+    runtime.config.reviews[0]!.selfReviewLabel = "self-review";
+
+    await pollAndSchedule(runtime);
+
+    expect(store.activeRuns()).toMatchObject([
+      { id: "acme-api-42-9", eventId: "9", status: "queued", skill: "review-pr" },
+    ]);
+  });
+
+  test("a rule that names no label leaves GitHub's labels alone", async () => {
+    const { runtime, store } = polling(labelled);
+
+    await pollAndSchedule(runtime);
+
+    expect(store.activeRuns()).toEqual([]);
+    expect(store.get("acme-api-42-9")).toBeNull();
+  });
+
+  test("records a label its repository's rule does not name, and runs nothing", async () => {
+    // Another rule names the label, so discovery searches for it everywhere.
+    const { runtime, store } = polling(labelled);
+    runtime.config.reviews.push({
+      repos: ["me/notes"],
+      skill: "review-pr",
+      skipDrafts: true,
+      selfReviewLabel: "self-review",
+    });
+
+    await pollAndSchedule(runtime);
+
+    expect(store.activeRuns()).toEqual([]);
+    expect(store.get("acme-api-42-9")).toMatchObject({
+      status: "dismissed",
+      detail: "self_review_off",
+    });
+  });
+});
+

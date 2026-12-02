@@ -393,4 +393,92 @@ describe("reconcileReviews", () => {
     });
     expect(decisions[0]).toMatchObject({ kind: "enqueue", automation: payments });
   });
+
+  describe("self-review labels", () => {
+    const solo: ReviewAutomation = {
+      repos: ["me/notes"],
+      skill: "review-pr",
+      skipDrafts: true,
+      selfReviewLabel: "self-review",
+    };
+    const labelled = (over: Partial<ReviewRequest> = {}) =>
+      request({ repo: "me/notes", selfReviewLabel: "self-review", ...over });
+
+    test("enqueues a label the rule names, whatever its capitals", () => {
+      const ask = labelled({ selfReviewLabel: "Self-Review" });
+      expect(reconcileReviews({ ...base, automations: [solo], requests: [ask] })).toEqual([
+        { kind: "enqueue", request: ask, automation: solo },
+      ]);
+    });
+
+    test("dismisses a label the repository's rule does not name", () => {
+      // The label search is one question asked of all of GitHub, so it also
+      // finds the label in repositories whose rule never gave it a meaning.
+      const decisions = reconcileReviews({ ...base, requests: [labelled({ repo: "acme/api" })] });
+      expect(decisions).toEqual([
+        { kind: "dismiss", request: labelled({ repo: "acme/api" }), reason: "self_review_off" },
+      ]);
+    });
+
+    test("a repository no rule names is still dismissed for that reason", () => {
+      const decisions = reconcileReviews({ ...base, automations: [], requests: [labelled()] });
+      expect(decisions).toEqual([{ kind: "dismiss", request: labelled(), reason: "no_automation" }]);
+    });
+
+    test("a label the rule does not name cannot displace one it does", () => {
+      const named = labelled({ eventId: "1", requestedAt: "2026-08-01T10:00:00Z" });
+      const other = labelled({
+        eventId: "2",
+        requestedAt: "2026-08-01T11:00:00Z",
+        selfReviewLabel: "bug",
+      });
+      const decisions = reconcileReviews({
+        ...base,
+        automations: [solo],
+        requests: [named, other],
+      });
+      expect(decisions).toContainEqual({ kind: "enqueue", request: named, automation: solo });
+      expect(decisions).toContainEqual({
+        kind: "dismiss",
+        request: other,
+        reason: "self_review_off",
+      });
+      expect(decisions).toHaveLength(2);
+    });
+
+    test("removing the label and adding it again replaces the queued run", () => {
+      const queued = run({ id: "run-1", eventId: "1", repo: "me/notes" });
+      const again = labelled({ eventId: "2", requestedAt: "2026-08-02T10:00:00Z" });
+      const decisions = reconcileReviews({
+        automations: [solo],
+        activeRuns: [queued],
+        handledEventIds: new Set(["1"]),
+        requests: [labelled({ eventId: "1" }), again],
+      });
+      expect(decisions).toEqual([
+        { kind: "enqueue", request: again, automation: solo },
+        { kind: "supersede", runId: "run-1", byEventId: "2" },
+      ]);
+    });
+
+    test("a draft waits, as it does for a review request", () => {
+      expect(
+        reconcileReviews({ ...base, automations: [solo], requests: [labelled({ isDraft: true })] }),
+      ).toEqual([]);
+    });
+
+    test("holds a queued run once its rule stops naming the label", () => {
+      // Queued work is judged against today's rule. Another rule may still
+      // name the label, so discovery can keep finding this pull request.
+      const queued = run({ id: "run-1", eventId: "1", repo: "me/notes" });
+      const withoutLabel: ReviewAutomation = { repos: ["me/notes"], skill: "review-pr", skipDrafts: true };
+      const decisions = reconcileReviews({
+        automations: [withoutLabel],
+        activeRuns: [queued],
+        handledEventIds: new Set(["1"]),
+        requests: [labelled({ eventId: "1" })],
+      });
+      expect(decisions).toEqual([{ kind: "hold", runId: "run-1" }]);
+    });
+  });
 });
