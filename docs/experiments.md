@@ -323,6 +323,42 @@ The prompt is a property of that combination, not of the command. The same rows 
 
 What this does not establish: what other npm versions do, how npm decides a package is missing beyond the cache this varied, or what `skills add` asks beyond the flag it documents.
 
+## Can a review read its own skill?
+
+A skill is a folder. `engwire-review` keeps most of its instructions in `context.md`, `review.md` and `post-review.md` beside `SKILL.md`, and the review runs in a checkout of the pull request, so those files are outside its working directory. In `-p` there is nobody to approve a read there.
+
+What that cost, from one reviewer's 19 live transcripts (Claude Code 2.1.x, no read permission in the reviewer's settings): in 6, Claude's `Read` was refused on the three files. Four reviews worked around it with `cat` and said so; two did not:
+
+```text
+#139  I could not read `context.md`, `review.md` and `post-review.md` in
+      `~/.claude/skills/engwire-review/`. The permission was denied. I worked
+      from `SKILL.md` only.
+#95   I followed the rules in the main skill file only, so the review may not
+      match the format or approval conditions
+```
+
+So whether a review got its instructions depended on what the model chose to do after a refusal.
+
+The probe is Engwire's own invocation, from a scratch git checkout, asking for one file with the `Read` tool and nothing else. Claude Code 2.1.333, macOS, 2026-12-02:
+
+```sh
+claude --setting-sources user -p "Use the Read tool (not Bash) to read <file> and reply with only its first line, or DENIED if the Read tool is refused."
+```
+
+| Invocation | File | Answer |
+|---|---|---|
+| as Engwire ran it | `~/.claude/skills/engwire-review/review.md` | `DENIED` |
+| as Engwire ran it | a file in a scratch folder | `DENIED` |
+| `--add-dir <that folder>` | the same file | its first line |
+| `--add-dir <folder>`, asked to `Write` a new file there | — | `DENIED`, no file created |
+| `--add-dir <folder>` holding a `CLAUDE.md` with an instruction | — | the instruction was not followed |
+| `--add-dir <link>`, reading through the link | a skills-style link to a folder | its first line |
+| `--add-dir <target>`, reading through the link | the same link | `DENIED` |
+
+So the grant is a read grant for exactly the path given, and Engwire passes the path Claude uses for the skill — through the skills directory, without resolving a link. Linking is how skills installed from a shared repository commonly arrive.
+
+Not settled here: whether a hook or an MCP server in the reviewer's own settings behaves differently with the flag present, and Claude Code versions other than 2.1.333.
+
 ## Which skills Claude will actually run
 
 The preflight in `claude/skills.ts` must not accept a value Claude fails to invoke. It may conservatively refuse a working spelling: the expensive direction is a skill that *passes* the check and then does not run, because Engwire claims the queued run, Claude exits 0, and a GitHub review request is spent on nothing.

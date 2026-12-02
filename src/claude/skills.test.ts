@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "node:path";
-import { SKILL_INSTALL, skillFile, skillPreflightProblem, userSkills } from "./skills.ts";
+import { SKILL_INSTALL, skillDir, skillFile, skillPreflightProblem, userSkills } from "./skills.ts";
 
 const scratches: string[] = [];
 
@@ -40,6 +40,31 @@ describe("skillFile", () => {
     expect(skillFile("review-pr", { HOME: "/home/dev", CLAUDE_CONFIG_DIR: "/opt/cc" })).toBe(
       "/opt/cc/skills/review-pr/SKILL.md",
     );
+  });
+});
+
+describe("skillDir", () => {
+  test("is the folder the preflight checks, under the same root", () => {
+    expect(skillDir("review-pr", { HOME: "/home/dev", CLAUDE_CONFIG_DIR: "/opt/cc" })).toBe(
+      "/opt/cc/skills/review-pr",
+    );
+    expect(skillFile("review-pr", { HOME: "/home/dev" })).toBe(
+      join(skillDir("review-pr", { HOME: "/home/dev" }), "SKILL.md"),
+    );
+  });
+
+  test("keeps a linked skill's own spelling rather than its target", () => {
+    // The review's read grant covers files read through the path it was given,
+    // and Claude reads a skill through the skills directory. Resolving the link
+    // would grant the target and leave every read Claude makes refused.
+    const { env } = claudeConfig();
+    const target = mkdtempSync(join(tmpdir(), "engwire-linked-"));
+    scratches.push(target);
+    writeFileSync(join(target, "SKILL.md"), "---\nname: linked\n---\n");
+    mkdirSync(join(env.CLAUDE_CONFIG_DIR, "skills"), { recursive: true });
+    symlinkSync(target, join(env.CLAUDE_CONFIG_DIR, "skills", "linked"));
+
+    expect(skillDir("linked", env)).toBe(join(env.CLAUDE_CONFIG_DIR, "skills", "linked"));
   });
 });
 

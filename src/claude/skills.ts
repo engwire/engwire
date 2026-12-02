@@ -69,12 +69,26 @@ export function claudeRootProblem(
   return relativeRootProblem(claudeRoot(env));
 }
 
+/**
+ * An installed skill's folder, spelled the way Claude reaches it: through the
+ * skills directory, not through whatever a link there resolves to. The review
+ * is granted read access to exactly this path, and the grant only covers files
+ * read by this spelling (docs/experiments.md). Throws on a root this cannot
+ * inspect.
+ */
+export function skillDir(
+  name: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return join(skillsDir(env), name);
+}
+
 /** The path Engwire preflights for an installed skill. Throws on a root this cannot inspect. */
 export function skillFile(
   name: string,
   env: Record<string, string | undefined> = process.env,
 ): string {
-  return join(skillsDir(env), name, "SKILL.md");
+  return join(skillDir(name, env), "SKILL.md");
 }
 
 /**
