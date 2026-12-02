@@ -71,6 +71,12 @@ afterAll(async () => {
   for (const dir of scratches) await rm(dir, { recursive: true, force: true });
 });
 
+/**
+ * A skill folder as Claude names it. Never read here: the fake agent only
+ * echoes its arguments, which is what these tests inspect.
+ */
+const SKILL_DIR = "/home/reviewer/.claude/skills/review-pr";
+
 describe("runClaude", () => {
   test("runs the skill in the worktree and captures the transcript", async () => {
     const dir = scratch();
@@ -78,7 +84,7 @@ describe("runClaude", () => {
 
     const result = await runClaude({
       bin: FAKE,
-      ghBin: "/usr/bin/gh",
+      ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
       repo: "acme/api",
       cwd: dir,
       prompt: reviewPrompt("review-pr", "acme/api", 42, "a".repeat(40)),
@@ -91,7 +97,7 @@ describe("runClaude", () => {
     // The isolation flag is not optional: without it a pull request could ship
     // `.claude/settings.json` hooks and have them run here.
     expect(transcript).toContain(
-      `--setting-sources user -p /review-pr acme/api#42 at ${"a".repeat(40)}`,
+      `--setting-sources user --add-dir ${SKILL_DIR} -p /review-pr acme/api#42 at ${"a".repeat(40)}`,
     );
     expect(transcript).toContain(dir);
   });
@@ -106,7 +112,7 @@ describe("runClaude", () => {
     try {
       await runClaude({
         bin: FAKE,
-        ghBin: "/usr/bin/gh",
+        ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
         repo: "acme/api",
         cwd: dir,
         prompt: "/review-pr acme/api#42",
@@ -136,7 +142,7 @@ describe("runClaude", () => {
     });
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: log,
       });
     } finally {
@@ -170,7 +176,7 @@ describe("runClaude", () => {
     });
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: log,
       });
     } finally {
@@ -203,7 +209,7 @@ describe("runClaude", () => {
     });
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: log,
       });
     } finally {
@@ -256,7 +262,7 @@ describe("runClaude", () => {
     const restore = patchEnv({ BASH_ENV: "./engwire-preload.sh" });
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: log,
       });
     } finally {
@@ -274,7 +280,7 @@ describe("runClaude", () => {
     const restore = patchEnv({ ZDOTDIR: "/opt/zdot" });
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: log,
       });
     } finally {
@@ -296,7 +302,7 @@ describe("runClaude", () => {
     try {
       await runClaude({
         bin: FAKE,
-        ghBin: "/usr/bin/gh",
+        ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
         repo: "acme/api",
         cwd: dir,
         prompt: "/review-pr acme/api#42",
@@ -323,7 +329,7 @@ describe("runClaude", () => {
 
     await runClaude({
       bin: FAKE,
-      ghBin: "/usr/bin/gh",
+      ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
       repo: "acme/api",
       cwd: dir,
       prompt: "/review-pr acme/api#42",
@@ -343,7 +349,7 @@ describe("runClaude", () => {
     const dir = scratch();
     const ok = join(dir, "ok.log");
     await runClaude({
-      bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+      bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
       prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: ok,
     });
 
@@ -353,7 +359,7 @@ describe("runClaude", () => {
     process.env.FAKE_CLAUDE_EXIT = "3";
     try {
       await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 5_000, logPath: bad,
       });
     } finally {
@@ -371,7 +377,7 @@ describe("runClaude", () => {
     process.env.FAKE_CLAUDE_SLEEP = "5";
     try {
       const result = await runClaude({
-        bin: FAKE, ghBin: "/usr/bin/gh", repo: "acme/api", cwd: dir,
+        bin: FAKE, ghBin: "/usr/bin/gh", skillDir: SKILL_DIR, repo: "acme/api", cwd: dir,
         prompt: "/review-pr acme/api#42", timeoutMs: 300, logPath: log,
       });
 
@@ -393,7 +399,7 @@ describe("runClaude", () => {
     try {
       const result = await runClaude({
         bin: FAKE,
-        ghBin: "/usr/bin/gh",
+        ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
         repo: "acme/api",
         cwd: dir,
         prompt: "/review-pr acme/api#42",
@@ -427,7 +433,7 @@ describe("runClaude", () => {
       try {
         const result = await runClaude({
           bin: LEAKY,
-          ghBin: "/usr/bin/gh",
+          ghBin: "/usr/bin/gh", skillDir: SKILL_DIR,
           repo: "acme/api",
           cwd: dir,
           prompt: "ignored",
@@ -555,7 +561,7 @@ describe("runClaude", () => {
     try {
       await runClaude({
         bin: FAKE,
-        ghBin: "gh",
+        ghBin: "gh", skillDir: SKILL_DIR,
         repo: "acme/api",
         cwd: dir,
         prompt: "/review-pr acme/api#42",

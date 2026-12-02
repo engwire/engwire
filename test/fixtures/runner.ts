@@ -5,6 +5,7 @@ import { runClaude } from "../../src/claude/run.ts";
 await runClaude({
   bin: process.argv[2]!,
   ghBin: "/usr/bin/gh",
+  skillDir: "/home/reviewer/.claude/skills/review-pr",
   repo: "acme/api",
   cwd: process.cwd(),
   prompt: "ignored",

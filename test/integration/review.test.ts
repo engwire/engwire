@@ -211,9 +211,12 @@ describe("a review request, end to end", () => {
     const invocations = await claudeInvocations();
     expect(invocations.length).toBe(1);
     // The revision is in the prompt as well as the checkout: a skill that asks
-    // GitHub for the diff would otherwise see whatever is current now.
+    // GitHub for the diff would otherwise see whatever is current now. The one
+    // folder outside the checkout the review may read is the skill's own, under
+    // the root the preflight checked.
     expect(invocations[0]?.argv).toBe(
-      `--setting-sources user -p /review-pr acme/api#42 at ${origin.sha}`,
+      `--setting-sources user --add-dir ${join(dir, "claude", "skills", "review-pr")} ` +
+        `-p /review-pr acme/api#42 at ${origin.sha}`,
     );
 
     // It ran in a worktree Engwire owns, checked out at the requested commit.

@@ -52,6 +52,32 @@ export const SETTING_SOURCES = ["--setting-sources", "user"];
  */
 export const KILL_GRACE_MS = 10_000;
 
+/**
+ * The one directory outside the checkout a review may read: the folder of the
+ * skill it runs.
+ *
+ * A skill is a folder, and the measured one Engwire points people at keeps its
+ * instructions in files beside `SKILL.md`. The review's working directory is
+ * the pull request, so those files are outside it, and `-p` has nobody to ask:
+ * Claude's `Read` is refused. Reviews then fell back to `cat`, or carried on
+ * from `SKILL.md` alone — 6 of 19 live reviews on one machine, 2 of them
+ * without the instructions. A reviewer could allow the read in their own
+ * settings, but a skill that only works after that edit does not work after
+ * install.
+ *
+ * `--add-dir` is the narrow grant, and it was measured rather than assumed: it
+ * allows reading that folder, writing to it is still refused, and a
+ * `CLAUDE.md` placed in it is not loaded. It also covers only the path as
+ * given — a skill linked into the skills directory is readable through the
+ * link and not through its target — which is why the folder is named the way
+ * Claude names it (docs/experiments.md). The folder is the reviewer's own
+ * configuration, never the branch's, so this sits on the same side of the
+ * boundary `--setting-sources user` draws.
+ */
+export function skillAccess(skillDir: string): string[] {
+  return ["--add-dir", skillDir];
+}
+
 export async function runClaude(options: {
   bin: string;
   /** The configured `gh`; if absolute, its directory joins the agent's PATH. */
@@ -59,6 +85,8 @@ export async function runClaude(options: {
   /** `owner/name`, the repository this checkout came from. */
   repo: string;
   cwd: string;
+  /** The running skill's folder, as `skillDir` spells it. */
+  skillDir: string;
   prompt: string;
   timeoutMs: number;
   logPath: string;
@@ -150,7 +178,7 @@ export async function runClaude(options: {
     process.on("SIGTERM", forward);
 
     proc = Bun.spawn({
-      cmd: [options.bin, ...SETTING_SOURCES, "-p", options.prompt],
+      cmd: [options.bin, ...SETTING_SOURCES, ...skillAccess(options.skillDir), "-p", options.prompt],
       cwd: options.cwd,
       stdin: "ignore",
       stdout: fd,

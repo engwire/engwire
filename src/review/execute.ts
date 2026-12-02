@@ -10,7 +10,7 @@
  */
 
 import { reviewPrompt, runClaude, type ClaudeResult } from "../claude/run.ts";
-import { skillPreflightProblem } from "../claude/skills.ts";
+import { skillDir, skillPreflightProblem } from "../claude/skills.ts";
 import type { Config } from "../config/config.ts";
 import type { Paths } from "../config/paths.ts";
 import { GitAborted } from "../git/repository.ts";
@@ -212,6 +212,9 @@ export async function executeRun(runtime: Runtime, run: ReviewRun): Promise<void
       ghBin: config.advanced.ghBin,
       repo: run.repo,
       cwd: worktree,
+      // Same environment as the preflight just above, so the folder granted is
+      // the folder that was checked.
+      skillDir: skillDir(run.skill),
       prompt: reviewPrompt(run.skill, run.repo, run.pullNumber, run.headSha),
       timeoutMs: config.advanced.runTimeoutMs,
       logPath: paths.runLog(run.id),
