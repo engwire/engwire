@@ -13,6 +13,13 @@
  * Team review requests are unsupported: the event carries
  * `requested_team` instead of `requested_reviewer`, and answering them means
  * resolving the reviewer's team memberships first.
+ *
+ * A self review is the same shape with different words. GitHub refuses a
+ * review request naming the pull request's author, so a rule may name a label
+ * instead: the label on the pull request is the state, and the `labeled` issue
+ * events are the record. They come from the endpoint already being read and
+ * from the same id space (`docs/experiments.md`), so nothing downstream learns
+ * a second kind of identity.
  */
 
 import type { ReviewRequest } from "../review/model.ts";
@@ -31,6 +38,8 @@ type PullDetail = {
   closed: boolean;
   /** Users have a `login`; a requested *team* is an entry without one. */
   reviewRequests: { login?: string }[];
+  author: { login: string };
+  labels: { name: string }[];
 };
 
 type IssueEvent = {
@@ -39,7 +48,27 @@ type IssueEvent = {
   created_at: string;
   requested_reviewer?: { login: string } | null;
   requested_team?: { slug: string } | null;
+  /** Who did it. Null when the account behind the event is gone. */
+  actor?: { login: string } | null;
+  /** On `labeled` and `unlabeled`, in the repository's own spelling. */
+  label?: { name: string } | null;
 };
+
+/**
+ * One way of asking for a review, as the two reads see it.
+ *
+ * `standing` is asked of the pull request's current state and `made` of its
+ * history, in that order and never at once — see `discoverReviewRequests`.
+ */
+type Ask = {
+  standing: (detail: PullDetail) => boolean;
+  made: (event: IssueEvent) => boolean;
+};
+
+/** GitHub label names are unique without regard to case, and matched that way. */
+function sameLabel(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
 
 /**
  * Open pull requests that currently list the user as a requested reviewer.
@@ -61,6 +90,25 @@ async function candidates(gh: Gh, limit: number): Promise<SearchHit[]> {
   ]);
 }
 
+/**
+ * Open pull requests the user opened that carry `label`.
+ *
+ * `label` is one name: the config grammar admits no comma, which is what `gh`
+ * would split a second name on.
+ */
+async function labelled(gh: Gh, label: string, limit: number): Promise<SearchHit[]> {
+  return gh.json<SearchHit[]>([
+    "search",
+    "prs",
+    "--author=@me",
+    `--label=${label}`,
+    "--state=open",
+    `--limit=${limit}`,
+    "--json",
+    "repository,number",
+  ]);
+}
+
 async function pullDetail(gh: Gh, repo: string, number: number): Promise<PullDetail> {
   return gh.json<PullDetail>([
     "pr",
@@ -69,7 +117,7 @@ async function pullDetail(gh: Gh, repo: string, number: number): Promise<PullDet
     "--repo",
     repo,
     "--json",
-    "headRefOid,isDraft,title,isCrossRepository,closed,reviewRequests",
+    "headRefOid,isDraft,title,isCrossRepository,closed,reviewRequests,author,labels",
   ]);
 }
 
@@ -101,9 +149,15 @@ export async function discoverReviewRequests(
     since: string;
     /** Defaults to GitHub Search's 1,000-result ceiling. */
     limit?: number;
+    /**
+     * The labels `[[review]]` rules name for self review, as written there.
+     * Which repositories a label counts in is reconciliation's decision; this
+     * only decides what to ask GitHub for.
+     */
+    selfReviewLabels?: readonly string[];
   },
 ): Promise<ReviewRequest[]> {
-  const hits = await candidates(gh, options.limit ?? 1000);
+  const limit = options.limit ?? 1000;
 
   // Compare instants: `Z` sorts after `.`, so textual comparison would admit
   // `10:00:00Z` against a later `10:00:00.500Z` cutoff. Existing databases may
@@ -124,33 +178,24 @@ export async function discoverReviewRequests(
   // one review too many. Read second, the history is never older than the
   // state that admitted it.
   const requests: ReviewRequest[] = [];
-  for (const hit of hits) {
-    const repo = hit.repository.nameWithOwner;
-    const detail = await pullDetail(gh, repo, hit.number);
+  const collect = async (hits: SearchHit[], ask: Ask) => {
+    for (const hit of hits) {
+      const repo = hit.repository.nameWithOwner;
+      const detail = await pullDetail(gh, repo, hit.number);
 
-    // The search index is the stale half of this pair, and reconciliation takes
-    // a discovered request as evidence that the pull request is still open and
-    // still asking. So the direct read decides both, rather than the hit that
-    // started this iteration: a pull request closed or a request withdrawn
-    // since the search simply drops out, and any queued run for it is held on
-    // the next reconciliation. A dropped candidate costs no second read.
-    //
-    // It settles the team case a second time too — a requested team has no
-    // `login`, so it can never match the reviewer.
-    if (detail.closed || !detail.reviewRequests.some((who) => who.login === options.login)) {
-      continue;
-    }
+      // The search index is the stale half of this pair, and reconciliation
+      // takes a discovered request as evidence that the pull request is still
+      // open and still asking. So the direct read decides both, rather than
+      // the hit that started this iteration: a pull request closed or a
+      // request withdrawn since the search simply drops out, and any queued
+      // run for it is held on the next reconciliation. A dropped candidate
+      // costs no second read.
+      if (detail.closed || !ask.standing(detail)) continue;
 
-    const events = await issueEvents(gh, repo, hit.number);
-    requests.push(
-      ...events
-        .filter(
-          (event) =>
-            event.event === "review_requested" &&
-            event.requested_reviewer?.login === options.login &&
-            Date.parse(event.created_at) >= since,
-        )
-        .map((event) => ({
+      const events = await issueEvents(gh, repo, hit.number);
+      for (const event of events) {
+        if (!ask.made(event) || Date.parse(event.created_at) < since) continue;
+        requests.push({
           eventId: String(event.id),
           repo,
           pullNumber: hit.number,
@@ -164,8 +209,43 @@ export async function discoverReviewRequests(
           requestedAt: event.created_at,
           isDraft: detail.isDraft,
           isFork: detail.isCrossRepository,
-        })),
-    );
+          // GitHub's spelling rather than the rule's, since two rules may
+          // spell one label differently and this is one request either way.
+          ...(event.event === "labeled" && event.label
+            ? { selfReviewLabel: event.label.name }
+            : {}),
+        });
+      }
+    }
+  };
+
+  await collect(await candidates(gh, limit), {
+    // A requested team has no `login`, so it can never match the reviewer —
+    // which settles the team case a second time.
+    standing: (detail) => detail.reviewRequests.some((who) => who.login === options.login),
+    made: (event) =>
+      event.event === "review_requested" && event.requested_reviewer?.login === options.login,
+  });
+
+  // One search per label, and none when no rule names one. Both halves of a
+  // self review are the reviewer's own doing: they opened the pull request,
+  // and they added the label. Somebody else labelling it is not this person
+  // asking, and a label on somebody else's pull request is what a review
+  // request is for.
+  const labels = new Map<string, string>();
+  for (const label of options.selfReviewLabels ?? []) {
+    if (!labels.has(label.toLowerCase())) labels.set(label.toLowerCase(), label);
+  }
+  for (const label of labels.values()) {
+    await collect(await labelled(gh, label, limit), {
+      standing: (detail) =>
+        detail.author.login === options.login &&
+        detail.labels.some((carried) => sameLabel(carried.name, label)),
+      made: (event) =>
+        event.event === "labeled" &&
+        event.actor?.login === options.login &&
+        sameLabel(event.label?.name ?? "", label),
+    });
   }
 
   return requests;

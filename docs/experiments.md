@@ -295,6 +295,33 @@ All **1,532** timestamps share one shape — `NNNN-NN-NNTNN:NN:NNZ` — and not 
 
 What this corpus does not establish. **Zero** of those pairs were removed and then asked again — the recovery evidence comes from the probe above. These windows do not establish how common that sequence is outside the sample. Each read covers only the first 100 issue events of a pull request, so a longer history was not inspected past that page. Repeated asks in these windows are mostly a bot's, and the human sample is smaller.
 
+## Does a label make a request of its own?
+
+A self review needs what a review request has: an event with its own id each time the reviewer asks, and none when they have not. Whether a label behaves that way was measured on a closed pull request in a private repository, with the author's own `gh` 2.105.0, on 2026-12-02. Each step is one REST call — `POST` or `DELETE` on `repos/{owner}/{repo}/issues/{number}/labels` — followed by a read of the same issue events discovery reads:
+
+```text
+--- added ---
+labeled   id=37919840621 at=2026-12-02T05:35:40Z who=AchuAshwath label=engwire
+--- added again while present ---
+labeled   id=37919840621 at=2026-12-02T05:35:40Z who=AchuAshwath label=engwire
+--- added as "Engwire" while present ---
+labeled   id=37919840621 at=2026-12-02T05:35:40Z who=AchuAshwath label=engwire
+--- removed, then added as "ENGWIRE" ---
+labeled   id=37919840621 at=2026-12-02T05:35:40Z who=AchuAshwath label=engwire
+unlabeled id=37919865572 at=2026-12-02T05:36:03Z who=AchuAshwath label=engwire
+labeled   id=37919870112 at=2026-12-02T05:36:07Z who=AchuAshwath label=engwire
+```
+
+So it is the review request's shape exactly. Adding a label that is already there is accepted and changes nothing discovery can see; the removal is what makes a second ask, and the printed remedy has to have it in. The event names who did it, which is what lets a label somebody else added be told from the reviewer's own.
+
+Capitals are not part of a label's identity. The event carries the repository's spelling whatever the request said, and `gh search prs --author=@me --label=<name>` returned the pull request for `engwire`, `Engwire` and `ENGWIRE` alike, seconds after the label went on. Engwire therefore compares label names without case, in discovery and in reconciliation.
+
+A label given when the pull request is opened makes the event too. Two pull requests that were opened with a label already on them each carry a `labeled` event two seconds after their own creation time, so whatever opens the pull request can ask in the same step.
+
+And the ids are the ones the store already orders. On a pull request with `labeled`, `head_ref_force_pushed`, `merged` and `closed` events, sorting by id and sorting by timestamp gave the same order — one pull request, so an observation rather than a survey, but it is the same endpoint and the same integer the [scan above](#at-scale-and-the-precision-the-cutoff-is-stored-at) covers for `review_requested`.
+
+Not settled here: what the web UI's label picker sends, as against these API calls; a label added by an account other than the author, which Engwire ignores by reading the event's actor rather than by anything measured about who may label; and label names outside letters, digits, `.`, `_` and `-`, which the config refuses rather than describes.
+
 ## Does `npx` ask before running the skills helper?
 
 `setup`, the installer and the README all print one command for installing the reviewer, and the reader pastes it. Whether it is paste-and-forget turns on a prompt nobody sees on a warm cache: the `skills` CLI's own confirmation is the trailing `-y`, but `npx` has a question of its own when the package is not in the npm cache. Measured on 2026-09-13 with node v26.0.0, npm 11.12.1, `skills@1.5.26` on Darwin 24.6.0:

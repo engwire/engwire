@@ -60,6 +60,7 @@ function plain(text: string): string {
 const PROSE: Record<DismissReason, string> = {
   no_automation: "no matching rule",
   fork: "opened from a fork",
+  self_review_off: "label not named by its rule",
   superseded_by_newer: "replaced by a newer request",
 };
 

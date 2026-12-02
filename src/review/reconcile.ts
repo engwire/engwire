@@ -22,6 +22,8 @@ export type DismissReason =
   | "no_automation"
   /** The pull request comes from a fork; see below. */
   | "fork"
+  /** A label on the reviewer's own pull request that this repository's rule does not name. */
+  | "self_review_off"
   /** A newer request for the same pull request appeared in this poll. */
   | "superseded_by_newer";
 
@@ -58,6 +60,11 @@ function byEventId(a: ReviewRequest, b: ReviewRequest): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/** GitHub label names are unique without regard to case, and matched that way. */
+function namesLabel(rule: ReviewAutomation, label: string): boolean {
+  return rule.selfReviewLabel?.toLowerCase() === label.toLowerCase();
+}
+
 export function reconcileReviews(input: {
   requests: readonly ReviewRequest[];
   automations: readonly ReviewAutomation[];
@@ -66,14 +73,38 @@ export function reconcileReviews(input: {
   /** Event ids already recorded, in any status. */
   handledEventIds: ReadonlySet<string>;
 }): ReviewDecision[] {
+  const ruleFor = (repo: string) =>
+    input.automations.find((rule) => rule.repos.some((pattern) => matchesRepo(pattern, repo)));
+
+  // A label is a request only where a rule says so. Discovery asks GitHub for
+  // each label once, across every repository, so it also returns the label
+  // from repositories whose rule gave it no meaning — and those are not asks.
+  // Settled here, before "newest" and "current" are worked out, because a
+  // label nobody named must not displace a request somebody made, nor keep a
+  // queued run eligible. A repository with no rule at all is left to the
+  // `no_automation` answer below, which is the truer reason.
+  const unnamedLabel = (request: ReviewRequest) => {
+    if (request.selfReviewLabel === undefined) return false;
+    const rule = ruleFor(request.repo);
+    return rule !== undefined && !namesLabel(rule, request.selfReviewLabel);
+  };
+
+  const decisions: ReviewDecision[] = [];
+  const fresh: ReviewRequest[] = [];
+  for (const request of input.requests) {
+    if (input.handledEventIds.has(request.eventId)) continue;
+    // Recorded, like every other dismissal, so it is not rediscovered forever
+    // — and permanent for this event, like `no_automation`: naming the label
+    // later does not start a review of a pull request labelled long before.
+    if (unnamedLabel(request)) decisions.push({ kind: "dismiss", request, reason: "self_review_off" });
+    else fresh.push(request);
+  }
   // Oldest first, tie-broken by id so two requests sharing a timestamp cannot
   // swap places between polls and produce different decisions. GitHub's
   // timestamps only resolve to the second, so the tie-break decides which of
   // two same-second asks is "newest" — and it has to compare the ids as the
   // numbers they are. Lexicographically, "9" sorts after "10".
-  const fresh = input.requests
-    .filter((request) => !input.handledEventIds.has(request.eventId))
-    .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt) || byEventId(a, b));
+  fresh.sort((a, b) => a.requestedAt.localeCompare(b.requestedAt) || byEventId(a, b));
 
   // Ascending order means the last write per pull request is the newest.
   const newest = new Map<string, ReviewRequest>();
@@ -84,9 +115,10 @@ export function reconcileReviews(input: {
   // is evidence that the pull request still asks this reviewer for a review,
   // and it carries that pull request's state as of this poll.
   const currentRequestsByPull = new Map<string, ReviewRequest>();
-  for (const request of input.requests) currentRequestsByPull.set(pullKey(request), request);
+  for (const request of input.requests) {
+    if (!unnamedLabel(request)) currentRequestsByPull.set(pullKey(request), request);
+  }
 
-  const decisions: ReviewDecision[] = [];
   // Requests that make an older queued run stale. An enqueued request does;
   // so does a held draft, which is why this is not simply "what was enqueued".
   // A permanently dismissed request does not: it is going nowhere, so dropping
@@ -103,9 +135,7 @@ export function reconcileReviews(input: {
       continue;
     }
 
-    const automation = input.automations.find((rule) =>
-      rule.repos.some((pattern) => matchesRepo(pattern, request.repo)),
-    );
+    const automation = ruleFor(request.repo);
     if (!automation) {
       // Recorded, and therefore permanent for *this* request: adding a rule
       // later does not resurrect one already seen and passed over. A surprise
@@ -164,9 +194,7 @@ export function reconcileReviews(input: {
     // Queued work is re-judged against today's rule, not the one that scheduled
     // it. `repos` is an authorization boundary: removing a repository must not
     // be followed by a review of it queued under the old configuration.
-    const automation = input.automations.find((rule) =>
-      rule.repos.some((pattern) => matchesRepo(pattern, run.repo)),
-    );
+    const automation = ruleFor(run.repo);
     if (!automation) {
       decisions.push({ kind: "revoke", runId: run.id });
       continue;

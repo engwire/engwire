@@ -23,6 +23,12 @@ export type ReviewAutomation = {
   /** Claude Code skill invoked as `/<skill> owner/name#42`. */
   skill: string;
   skipDrafts: boolean;
+  /**
+   * A label that asks for a review of a pull request the reviewer opened, in
+   * the repositories this rule names. Absent, the rule answers review requests
+   * only, which is what every rule did before the key existed.
+   */
+  selfReviewLabel?: string;
 };
 
 export type Config = {
@@ -74,6 +80,17 @@ const DRAFTS = `#
 # skip_drafts = true
 `;
 
+/**
+ * Self review, offered as the edit that turns it on. The sample value is not a
+ * default: a rule without the line reviews nothing of the reader's own.
+ */
+const SELF_REVIEW = `#
+# GitHub will not let you request your own review, so a repository you work in
+# alone never asks. Name a label here, and adding it to a pull request you
+# opened asks for one. To ask again, remove the label and add it back.
+# self_review_label = "engwire"
+`;
+
 /** The rule a reader edits when they named no repository themselves. */
 const EXAMPLE = `#
 # Nothing is reviewed until you uncomment a rule and name the repositories you
@@ -83,7 +100,7 @@ const EXAMPLE = `#
 # [[review]]
 # repos = ["your-org/*"]
 # skill = "${REVIEW_SKILL}"
-${DRAFTS}`;
+${DRAFTS}${SELF_REVIEW}`;
 
 /**
  * One `[[review]]` rule, for the two places that render patterns somebody typed
@@ -138,7 +155,7 @@ export function starterConfig(options: {
 # One rule, from \`engwire setup --repo\`. The first matching rule wins, so a
 # narrower rule for the same repositories belongs above this one.
 
-${reviewRule(repos)}${DRAFTS}`;
+${reviewRule(repos)}${DRAFTS}${SELF_REVIEW}`;
   return `${PREAMBLE}${review}
 [advanced]
 # Absolute paths: a background service does not naturally inherit your shell
@@ -173,7 +190,7 @@ ${setting("claude_bin", options.claudeBin)}
  *
  * The starter-file test uses these lists so accepted settings remain documented.
  */
-export const REVIEW_KEYS = ["repos", "skill", "skip_drafts"] as const;
+export const REVIEW_KEYS = ["repos", "skill", "skip_drafts", "self_review_label"] as const;
 
 export const ADVANCED_KEYS = [
   "poll_interval",
@@ -321,10 +338,20 @@ export function parseConfig(source: string): Config {
         );
       }
     }
+    const label = t.self_review_label;
+    if (label !== undefined && (typeof label !== "string" || !isLabelName(label))) {
+      throw new ConfigError(
+        `review[${index}].self_review_label: expected a label name of letters, digits, ".", "_" ` +
+          `and "-", at most ${LABEL_LIMIT} characters, got ${JSON.stringify(label)}`,
+      );
+    }
     return {
       repos,
       skill: t.skill,
       skipDrafts: boolean(t.skip_drafts, `review[${index}].skip_drafts`, true),
+      // Left out rather than set to nothing, so a rule without the key is the
+      // same value it always was.
+      ...(label === undefined ? {} : { selfReviewLabel: label }),
     };
   });
 
@@ -407,6 +434,22 @@ const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9:_-]*$/;
  */
 export function isSkillName(name: string): boolean {
   return SKILL_NAME.test(name);
+}
+
+/** GitHub's own limit on a label name. */
+const LABEL_LIMIT = 50;
+const LABEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * The name grammar `self_review_label` accepts.
+ *
+ * Narrower than GitHub's, which takes spaces, commas and emoji. The name goes
+ * to `gh search prs --label`, which splits its value on commas, and how the
+ * rest behave there is unmeasured — so, as with skill names, what has not been
+ * measured is refused, not described.
+ */
+function isLabelName(name: string): boolean {
+  return name.length <= LABEL_LIMIT && LABEL_NAME.test(name);
 }
 
 const REPO_PATTERN = /^(\*|[A-Za-z0-9._-]+\/(\*|[A-Za-z0-9._-]+))$/;

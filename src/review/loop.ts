@@ -21,6 +21,7 @@ export async function pollAndSchedule(runtime: Runtime): Promise<ReviewDecision[
   const requests = await discoverReviewRequests(runtime.gh, {
     login: runtime.login,
     since: store.watchingSince().since,
+    selfReviewLabels: config.reviews.flatMap((rule) => rule.selfReviewLabel ?? []),
   });
 
   const decisions = reconcileReviews({

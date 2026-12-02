@@ -315,6 +315,11 @@ describe("starterConfig", () => {
 # A review request on a draft waits until the pull request is marked ready,
 # without you having to ask again. Set this to false to review drafts too.
 # skip_drafts = true
+#
+# GitHub will not let you request your own review, so a repository you work in
+# alone never asks. Name a label here, and adding it to a pull request you
+# opened asks for one. To ask again, remove the label and add it back.
+# self_review_label = "engwire"
 `);
     expect(parseConfig(starter).reviews).toEqual([]);
   });
@@ -368,7 +373,12 @@ describe("starterConfig", () => {
     const config = parseConfig(uncommented);
 
     expect(config.reviews).toEqual([
-      { repos: ["your-org/*"], skill: "engwire-review", skipDrafts: true },
+      {
+        repos: ["your-org/*"],
+        skill: "engwire-review",
+        skipDrafts: true,
+        selfReviewLabel: "engwire",
+      },
     ]);
     // The sample names the reviewer the pointer above it leads to. Uncommenting
     // it literally is what a first-time reader does, so a name nothing ships
@@ -378,5 +388,37 @@ describe("starterConfig", () => {
     expect(config.advanced).toEqual(parseConfig(starter).advanced);
     const silent = uncommented.replace(/^skip_drafts = .*$/m, "");
     expect(parseConfig(silent).reviews).toEqual(config.reviews);
+    // The one shown value that is not a default: without its line a rule
+    // reviews nothing the reader opened themselves.
+    const requestsOnly = uncommented.replace(/^self_review_label = .*$/m, "");
+    expect(parseConfig(requestsOnly).reviews).toEqual([
+      { repos: ["your-org/*"], skill: "engwire-review", skipDrafts: true },
+    ]);
+  });
+});
+
+describe("self_review_label", () => {
+  const rule = (line: string) => `[[review]]\nrepos = ["me/notes"]\nskill = "review-pr"\n${line}\n`;
+
+  test("names the label that asks for a self review", () => {
+    expect(parseConfig(rule('self_review_label = "engwire"')).reviews).toEqual([
+      { repos: ["me/notes"], skill: "review-pr", skipDrafts: true, selfReviewLabel: "engwire" },
+    ]);
+  });
+
+  test("is off for a rule that does not name one", () => {
+    expect(parseConfig(rule("")).reviews).toEqual([
+      { repos: ["me/notes"], skill: "review-pr", skipDrafts: true },
+    ]);
+  });
+
+  test("refuses what is not one label name", () => {
+    // A comma is where `gh search prs --label` would split one name into two.
+    for (const value of ['"needs review"', '"a,b"', '""', '"-x"', "true", `"${"x".repeat(51)}"`]) {
+      expect(() => parseConfig(rule(`self_review_label = ${value}`))).toThrow(
+        /review\[0\]\.self_review_label/,
+      );
+    }
+    expect(parseConfig(rule(`self_review_label = "${"x".repeat(50)}"`)).reviews).toHaveLength(1);
   });
 });

@@ -8,7 +8,8 @@
  */
 
 /**
- * One `review_requested` issue event naming this installation's reviewer.
+ * One `review_requested` issue event naming this installation's reviewer, or
+ * one `labeled` event that asks for a self review.
  *
  * `eventId` is GitHub's own id for the event and is this request's identity.
  * `headSha` is *not* from the event: GitHub leaves `commit_id` null on
@@ -31,6 +32,13 @@ export type ReviewRequest = {
    * came from somewhere the `[[review]]` rule did not name.
    */
   isFork: boolean;
+  /**
+   * Present when the event is a `labeled` one rather than a review request:
+   * the reviewer put this label on a pull request they opened. The name is
+   * GitHub's spelling. Whether a rule gives the label that meaning is
+   * reconciliation's decision.
+   */
+  selfReviewLabel?: string;
 };
 
 export type RunStatus =

@@ -1,8 +1,9 @@
 /**
  * @file Durable state: one table of review runs.
  *
- * Engwire treats the numeric `review_requested` issue-event id as globally
- * unique, not unique per repository. That is an assumption, and it was checked
+ * Engwire treats the numeric issue-event id — of a `review_requested` event, or
+ * of the `labeled` event that asks for a self review — as globally unique, not
+ * unique per repository. That is an assumption, and it was checked
  * rather than inherited: ids sampled from three unrelated repositories fell
  * inside one narrow band, never collided, and ordered the same way as their
  * timestamps. Discovery reads the issue events rather than the timeline, so
