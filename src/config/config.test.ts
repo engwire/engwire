@@ -319,7 +319,7 @@ describe("starterConfig", () => {
 # GitHub will not let you request your own review, so a repository you work in
 # alone never asks. Name a label here, and adding it to a pull request you
 # opened asks for one. To ask again, remove the label and add it back.
-# self_review_label = "engwire"
+# self_review_label = "self-review"
 `);
     expect(parseConfig(starter).reviews).toEqual([]);
   });
@@ -377,7 +377,7 @@ describe("starterConfig", () => {
         repos: ["your-org/*"],
         skill: "engwire-review",
         skipDrafts: true,
-        selfReviewLabel: "engwire",
+        selfReviewLabel: "self-review",
       },
     ]);
     // The sample names the reviewer the pointer above it leads to. Uncommenting
@@ -401,8 +401,8 @@ describe("self_review_label", () => {
   const rule = (line: string) => `[[review]]\nrepos = ["me/notes"]\nskill = "review-pr"\n${line}\n`;
 
   test("names the label that asks for a self review", () => {
-    expect(parseConfig(rule('self_review_label = "engwire"')).reviews).toEqual([
-      { repos: ["me/notes"], skill: "review-pr", skipDrafts: true, selfReviewLabel: "engwire" },
+    expect(parseConfig(rule('self_review_label = "self-review"')).reviews).toEqual([
+      { repos: ["me/notes"], skill: "review-pr", skipDrafts: true, selfReviewLabel: "self-review" },
     ]);
   });
 

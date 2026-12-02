@@ -467,21 +467,21 @@ describe("pollAndSchedule", () => {
 
 describe("a self-review label, from GitHub to the row", () => {
   const labelled = {
-    detail: { reviewRequests: [], author: { login: "me" }, labels: [{ name: "engwire" }] },
+    detail: { reviewRequests: [], author: { login: "me" }, labels: [{ name: "self-review" }] },
     events: [
       {
         id: 9,
         event: "labeled",
         created_at: "2026-08-01T10:00:00Z",
         actor: { login: "me" },
-        label: { name: "engwire" },
+        label: { name: "self-review" },
       },
     ],
   };
 
   test("queues the reviewer's own labelled pull request under its rule's skill", async () => {
     const { runtime, store } = polling(labelled);
-    runtime.config.reviews[0]!.selfReviewLabel = "engwire";
+    runtime.config.reviews[0]!.selfReviewLabel = "self-review";
 
     await pollAndSchedule(runtime);
 
@@ -506,7 +506,7 @@ describe("a self-review label, from GitHub to the row", () => {
       repos: ["me/notes"],
       skill: "review-pr",
       skipDrafts: true,
-      selfReviewLabel: "engwire",
+      selfReviewLabel: "self-review",
     });
 
     await pollAndSchedule(runtime);

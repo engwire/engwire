@@ -399,13 +399,13 @@ describe("reconcileReviews", () => {
       repos: ["me/notes"],
       skill: "review-pr",
       skipDrafts: true,
-      selfReviewLabel: "engwire",
+      selfReviewLabel: "self-review",
     };
     const labelled = (over: Partial<ReviewRequest> = {}) =>
-      request({ repo: "me/notes", selfReviewLabel: "engwire", ...over });
+      request({ repo: "me/notes", selfReviewLabel: "self-review", ...over });
 
     test("enqueues a label the rule names, whatever its capitals", () => {
-      const ask = labelled({ selfReviewLabel: "Engwire" });
+      const ask = labelled({ selfReviewLabel: "Self-Review" });
       expect(reconcileReviews({ ...base, automations: [solo], requests: [ask] })).toEqual([
         { kind: "enqueue", request: ask, automation: solo },
       ]);

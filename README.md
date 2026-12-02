@@ -98,7 +98,7 @@ GitHub will not let you request your own review, so a repository you work in alo
 [[review]]
 repos = ["you/notes"]
 skill = "engwire-review"
-self_review_label = "engwire"
+self_review_label = "self-review"
 ```
 
 Add that label to a pull request you opened in one of the rule's repositories, when you open it or later, and Engwire reviews it as it would a request. Both halves have to be yours: a label somebody else added is not you asking, and a label on somebody else's pull request does nothing. The label is not removed afterwards, and a new push does not ask again; to ask again, remove the label and add it back ([measured](docs/experiments.md#does-a-label-make-a-request-of-its-own)). A rule without the key reviews nothing of your own.

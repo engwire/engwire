@@ -88,7 +88,7 @@ const SELF_REVIEW = `#
 # GitHub will not let you request your own review, so a repository you work in
 # alone never asks. Name a label here, and adding it to a pull request you
 # opened asks for one. To ask again, remove the label and add it back.
-# self_review_label = "engwire"
+# self_review_label = "self-review"
 `;
 
 /** The rule a reader edits when they named no repository themselves. */

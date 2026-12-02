@@ -202,7 +202,7 @@ describe("discoverReviewRequests, self-review labels", () => {
             closed: false,
             reviewRequests: [],
             author: { login: "me" },
-            labels: [{ name: "engwire" }],
+            labels: [{ name: "self-review" }],
             ...detail,
           } as T;
         }
@@ -218,7 +218,7 @@ describe("discoverReviewRequests, self-review labels", () => {
       event: "labeled",
       created_at: "2026-08-01T10:00:00Z",
       actor: { login: "me" },
-      label: { name: "engwire" },
+      label: { name: "self-review" },
       ...over,
     };
   }
@@ -238,7 +238,7 @@ describe("discoverReviewRequests, self-review labels", () => {
     const requests = await discoverReviewRequests(gh, {
       login: "me",
       since,
-      selfReviewLabels: ["engwire"],
+      selfReviewLabels: ["self-review"],
     });
 
     expect(requests).toEqual([
@@ -251,14 +251,14 @@ describe("discoverReviewRequests, self-review labels", () => {
         requestedAt: "2026-08-01T10:00:00Z",
         isDraft: false,
         isFork: false,
-        selfReviewLabel: "engwire",
+        selfReviewLabel: "self-review",
       },
     ]);
     expect(calls).toContainEqual([
       "search",
       "prs",
       "--author=@me",
-      "--label=engwire",
+      "--label=self-review",
       "--state=open",
       "--limit=1000",
       "--json",
@@ -271,14 +271,14 @@ describe("discoverReviewRequests, self-review labels", () => {
     // removal is what makes the second ask visible (docs/experiments.md).
     const { gh } = labelled([
       labeled({ id: 500, created_at: "2026-08-01T10:00:00Z" }),
-      { id: 501, event: "unlabeled", created_at: "2026-08-01T10:05:00Z", actor: { login: "me" }, label: { name: "engwire" } },
+      { id: 501, event: "unlabeled", created_at: "2026-08-01T10:05:00Z", actor: { login: "me" }, label: { name: "self-review" } },
       labeled({ id: 502, created_at: "2026-08-01T10:05:04Z" }),
     ]);
 
     const requests = await discoverReviewRequests(gh, {
       login: "me",
       since,
-      selfReviewLabels: ["engwire"],
+      selfReviewLabels: ["self-review"],
     });
     expect(requests.map((r) => r.eventId)).toEqual(["500", "502"]);
   });
@@ -291,21 +291,21 @@ describe("discoverReviewRequests, self-review labels", () => {
     ]);
 
     expect(
-      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["engwire"] }),
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
     ).toEqual([]);
   });
 
   test("compares label names the way GitHub does, without case", async () => {
-    // Measured: GitHub answers a search for `Engwire` with pull requests
-    // labelled `engwire`, and the event carries the repository's own spelling.
+    // Measured with `engwire` (docs/experiments.md): a label search ignores
+    // capitals, and the event carries the repository's own spelling.
     const { gh } = labelled([labeled()]);
 
     const requests = await discoverReviewRequests(gh, {
       login: "me",
       since,
-      selfReviewLabels: ["Engwire"],
+      selfReviewLabels: ["Self-Review"],
     });
-    expect(requests.map((r) => r.selfReviewLabel)).toEqual(["engwire"]);
+    expect(requests.map((r) => r.selfReviewLabel)).toEqual(["self-review"]);
   });
 
   test("searches once for a label two rules spell differently", async () => {
@@ -314,12 +314,12 @@ describe("discoverReviewRequests, self-review labels", () => {
     await discoverReviewRequests(gh, {
       login: "me",
       since,
-      selfReviewLabels: ["engwire", "Engwire", "self-review"],
+      selfReviewLabels: ["self-review", "Self-Review", "security-review"],
     });
     expect(searches(calls).map((args) => args[3])).toEqual([
       "--state=open",
-      "--label=engwire",
       "--label=self-review",
+      "--label=security-review",
     ]);
   });
 
@@ -327,7 +327,7 @@ describe("discoverReviewRequests, self-review labels", () => {
     // Search is indexed and lags; the direct read is what decides.
     const { gh } = labelled([labeled()], { labels: [{ name: "bug" }] });
     expect(
-      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["engwire"] }),
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
     ).toEqual([]);
   });
 
@@ -335,14 +335,14 @@ describe("discoverReviewRequests, self-review labels", () => {
     // `--author=@me` is the search's word for it; the direct read is Engwire's.
     const { gh } = labelled([labeled()], { author: { login: "a-teammate" } });
     expect(
-      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["engwire"] }),
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
     ).toEqual([]);
   });
 
   test("ignores a label added before this installation existed", async () => {
     const { gh } = labelled([labeled({ created_at: "2025-06-01T00:00:00Z" })]);
     expect(
-      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["engwire"] }),
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
     ).toEqual([]);
   });
 
@@ -350,7 +350,7 @@ describe("discoverReviewRequests, self-review labels", () => {
     const { gh, calls } = labelled([labeled()], { closed: true });
 
     expect(
-      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["engwire"] }),
+      await discoverReviewRequests(gh, { login: "me", since, selfReviewLabels: ["self-review"] }),
     ).toEqual([]);
     expect(calls.some((args) => args[0] === "api")).toBe(false);
   });
